@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Animated To-Do List</title>
+  <style>
+    :root{
+      --accent:#6366f1;
+      --muted:#6b7280;
+      --danger:#ef4444;
+      --card:#ffffff;
+    }
+    *{box-sizing:border-box}
+    body{
+      font-family:Inter,system-ui,Arial,sans-serif;
+      margin:0;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      height:100vh;
+      padding:20px;
+      overflow:hidden;
+      animation: bgShift 10s infinite alternate linear;
+      background: linear-gradient(45deg, #667eea, #764ba2, #6ee7b7, #93c5fd);
+      background-size: 400% 400%;
+    }
+    @keyframes bgShift{
+      0%{background-position:0% 50%}
+      50%{background-position:100% 50%}
+      100%{background-position:0% 50%}
+    }
+
+    .app{width:100%;max-width:520px;z-index:10}
+    .card{
+      background:var(--card);
+      padding:20px;
+      border-radius:16px;
+      box-shadow:0 10px 35px rgba(0,0,0,0.15);
+      animation: fadeIn 1s ease;
+    }
+    @keyframes fadeIn{from{opacity:0;transform:scale(.9)}to{opacity:1;transform:scale(1)}}
+
+    h1{margin:0 0 12px;font-size:22px;text-align:center;color:#1f2937}
+    form{display:flex;gap:8px;margin-bottom:10px}
+    input[type="text"]{
+      flex:1;padding:10px 12px;border-radius:8px;
+      border:1px solid #e6e9ef;font-size:15px;
+      transition: box-shadow 0.3s ease;
+    }
+    input[type="text"]:focus{
+      outline:none;
+      box-shadow:0 0 6px var(--accent);
+    }
+    button{
+      background:var(--accent);
+      color:#fff;border:0;padding:10px 14px;
+      border-radius:8px;cursor:pointer;font-weight:600;
+      transition: transform 0.2s ease, background 0.3s ease;
+    }
+    button:hover{transform:translateY(-2px);background:#4f46e5}
+
+    .controls{display:flex;align-items:center;justify-content:space-between;margin-top:8px}
+    .filters{display:flex;gap:8px}
+    .filters button{
+      background:transparent;border:1px solid transparent;
+      padding:8px 10px;border-radius:8px;color:var(--muted);
+      cursor:pointer;transition:all .3s;
+    }
+    .filters button.active{
+      border-color:rgba(79,70,229,0.2);
+      color:var(--accent);
+      background:rgba(79,70,229,0.1);
+    }
+
+    ul.list{
+      list-style:none;padding:0;margin:16px 0 0;
+      max-height:320px;overflow:auto;
+    }
+    li.item{
+      display:flex;align-items:center;gap:12px;
+      padding:10px;border-radius:8px;
+      border:1px solid transparent;
+      background:#f9fafb;
+      animation: fadeSlideIn 0.5s ease;
+      transition: background .3s;
+    }
+    @keyframes fadeSlideIn{
+      from{opacity:0;transform:translateY(10px)}
+      to{opacity:1;transform:translateY(0)}
+    }
+    li.item + li.item{margin-top:8px}
+    .item:hover{background:#eef2ff}
+    .item .text{flex:1;transition: color 0.3s;}
+    .item.completed .text{text-decoration:line-through;color:var(--muted)}
+    .actions{display:flex;gap:8px}
+    .icon-btn{
+      background:transparent;border:0;padding:6px;border-radius:6px;cursor:pointer;
+      transition:transform .2s;
+    }
+    .icon-btn:hover{transform:scale(1.1)}
+    .icon-btn.delete{color:var(--danger)}
+    .meta{color:var(--muted);font-size:13px;margin-top:10px;text-align:center}
+    .empty{color:var(--muted);text-align:center;padding:30px 0;animation: fadeIn .5s ease}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="card">
+      <h1>✨ Animated To-Do List ✨</h1>
+      <form id="todo-form">
+        <input id="todo-input" type="text" placeholder="Add a new task..." autocomplete="off" />
+        <button id="add-btn" type="submit">Add</button>
+      </form>
+
+      <div class="controls">
+        <div class="filters">
+          <button class="filter active" data-filter="all">All</button>
+          <button class="filter" data-filter="active">Active</button>
+          <button class="filter" data-filter="completed">Completed</button>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <button id="clear-completed" class="icon-btn" title="Clear completed">🧹</button>
+          <button id="clear-all" class="icon-btn" title="Clear all">🗑️</button>
+        </div>
+      </div>
+
+      <ul id="todo-list" class="list"></ul>
+
+      <div class="meta">
+        <span id="count">0</span> tasks — <span id="active-count">0</span> active
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'animated_todo_v1';
+    const form = document.getElementById('todo-form');
+    const input = document.getElementById('todo-input');
+    const listEl = document.getElementById('todo-list');
+    const countEl = document.getElementById('count');
+    const activeCountEl = document.getElementById('active-count');
+    const filters = document.querySelectorAll('.filter');
+    const clearCompletedBtn = document.getElementById('clear-completed');
+    const clearAllBtn = document.getElementById('clear-all');
+
+    let items = [];
+    let filter = 'all';
+
+    const uid = ()=> Date.now().toString(36) + Math.random().toString(36).slice(2,6);
+    function save(){ localStorage.setItem(STORAGE_KEY, JSON.stringify(items)); }
+    function load(){ try{ items = JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; }catch{ items = []; } }
+
+    function render(){
+      listEl.innerHTML = '';
+      const shown = items.filter(it => filter==='all' ? true : filter==='active' ? !it.completed : it.completed);
+      if(shown.length === 0){
+        listEl.innerHTML = '<li class="empty">No tasks yet. Add one above ✏️</li>';
+      } else {
+        shown.forEach(it=>{
+          const li = document.createElement('li');
+          li.className = 'item' + (it.completed ? ' completed' : '');
+
+          const cb = document.createElement('input');
+          cb.type='checkbox';
+          cb.checked = it.completed;
+          cb.addEventListener('change', ()=>{
+            it.completed = cb.checked; save(); render();
+          });
+
+          const span = document.createElement('div');
+          span.className = 'text';
+          span.textContent = it.text;
+          span.addEventListener('dblclick', ()=> startEdit(it, span));
+
+          const actions = document.createElement('div');
+          actions.className = 'actions';
+
+          const editBtn = document.createElement('button');
+          editBtn.className='icon-btn'; editBtn.textContent='✏️';
+          editBtn.addEventListener('click', ()=> startEdit(it, span));
+
+          const delBtn = document.createElement('button');
+          delBtn.className='icon-btn delete'; delBtn.textContent='❌';
+          delBtn.addEventListener('click', ()=>{
+            li.style.transition='opacity .4s';
+            li.style.opacity='0';
+            setTimeout(()=>{ items = items.filter(x=>x.id!==it.id); save(); render(); },400);
+          });
+
+          actions.append(editBtn, delBtn);
+          li.append(cb, span, actions);
+          listEl.append(li);
+        });
+      }
+      countEl.textContent = items.length;
+      activeCountEl.textContent = items.filter(i=>!i.completed).length;
+    }
+
+    function startEdit(item, span){
+      const prev = item.text;
+      span.contentEditable = true;
+      span.focus();
+      span.addEventListener('keydown', e=>{
+        if(e.key==='Enter'){ e.preventDefault(); finish(); }
+        if(e.key==='Escape'){ span.textContent=prev; finish(); }
+      });
+      span.addEventListener('blur', finish);
+      function finish(){
+        span.contentEditable=false;
+        item.text = span.textContent.trim() || prev;
+        save(); render();
+      }
+    }
+
+    form.addEventListener('submit', e=>{
+      e.preventDefault();
+      const text = input.value.trim();
+      if(!text) return;
+      items.unshift({id:uid(), text, completed:false});
+      input.value='';
+      save(); render();
+    });
+
+    filters.forEach(f=>f.addEventListener('click',()=>{
+      filters.forEach(b=>b.classList.remove('active'));
+      f.classList.add('active');
+      filter = f.dataset.filter; render();
+    }));
+
+    clearCompletedBtn.addEventListener('click', ()=>{
+      items = items.filter(i=>!i.completed); save(); render();
+    });
+    clearAllBtn.addEventListener('click', ()=>{
+      if(confirm('Clear ALL tasks?')){ items=[]; save(); render(); }
+    });
+
+    load(); render();
+  </script>
+</body>
+</html>
